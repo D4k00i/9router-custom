@@ -1,5 +1,7 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+// P1: In-memory settings cache (TTL 30s)
+import { ttlCache, invalidateCache } from "@/lib/cache/ttlCache.js";
 
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
 
@@ -63,9 +65,12 @@ function mergeWithDefaults(raw) {
   return merged;
 }
 
+// P1: Cached settings — settings rarely change, TTL 30s avoids DB hit every request
 export async function getSettings() {
-  const raw = await readRaw();
-  return mergeWithDefaults(raw);
+  return ttlCache("settings", async () => {
+    const raw = await readRaw();
+    return mergeWithDefaults(raw);
+  }, 30_000);
 }
 
 // Atomic read-merge-write inside transaction (prevents losing concurrent updates)
@@ -81,6 +86,7 @@ export async function updateSettings(updates) {
       [stringifyJson(next)]
     );
   });
+  invalidateCache("settings"); // P1: bust cache on write
   return mergeWithDefaults(next);
 }
 

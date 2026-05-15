@@ -1,22 +1,26 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { makeKv } from "../helpers/kvStore.js";
+// P3: Cache model aliases (rarely change)
+import { ttlCache, invalidateCache } from "@/lib/cache/ttlCache.js";
 
 const aliasKv = makeKv("modelAliases");
 const customKv = makeKv("customModels");
 const mitmKv = makeKv("mitmAlias");
 
-// modelAliases: key=alias, value=modelString
+// modelAliases: key=alias, value=modelString — P3: cached (60s TTL, aliases change rarely)
 export async function getModelAliases() {
-  return await aliasKv.getAll();
+  return ttlCache("model-aliases", () => aliasKv.getAll(), 60_000);
 }
 
 export async function setModelAlias(alias, model) {
   await aliasKv.set(alias, model);
+  invalidateCache("model-aliases"); // P3: bust cache
 }
 
 export async function deleteModelAlias(alias) {
   await aliasKv.remove(alias);
+  invalidateCache("model-aliases"); // P3: bust cache
 }
 
 // customModels: key=`${providerAlias}|${id}|${type}`, value=full model object

@@ -1,6 +1,8 @@
 import { v4 as uuidv4 } from "uuid";
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
+// B5 FIX: Encrypt sensitive provider secrets
+import { encryptConnection, decryptConnection } from "@/lib/crypto/secrets.js";
 
 const OPTIONAL_FIELDS = [
   "displayName", "email", "globalPriority", "defaultModel",
@@ -13,8 +15,9 @@ const OPTIONAL_FIELDS = [
 function rowToConn(row) {
   if (!row) return null;
   const extra = parseJson(row.data, {});
+  const decrypted = decryptConnection(extra); // B5: decrypt sensitive fields on read
   return {
-    ...extra,
+    ...decrypted,
     id: row.id,
     provider: row.provider,
     authType: row.authType,
@@ -29,6 +32,7 @@ function rowToConn(row) {
 
 function connToRow(c) {
   const { id, provider, authType, name, email, priority, isActive, createdAt, updatedAt, ...rest } = c;
+  const encrypted = encryptConnection(rest); // B5: encrypt sensitive fields on write
   return {
     id,
     provider,
@@ -37,7 +41,7 @@ function connToRow(c) {
     email: email ?? null,
     priority: priority ?? null,
     isActive: isActive === false ? 0 : 1,
-    data: stringifyJson(rest),
+    data: stringifyJson(encrypted),
     createdAt,
     updatedAt,
   };

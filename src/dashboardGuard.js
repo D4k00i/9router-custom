@@ -112,7 +112,14 @@ async function loadSettings() {
 async function isAuthenticated(request) {
   if (await hasValidToken(request)) return true;
   const settings = await loadSettings();
-  if (settings && settings.requireLogin === false) return true;
+  if (settings && settings.requireLogin === false) {
+    // ── B7 FIX: Console warning when auth is bypassed ──────────────────
+    console.warn(
+      "[SECURITY] Dashboard authentication bypassed: requireLogin=false. " +
+      "Anyone with network access to this server can control 9Router."
+    );
+    return true;
+  }
   return false;
 }
 
