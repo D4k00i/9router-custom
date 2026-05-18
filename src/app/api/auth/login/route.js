@@ -118,57 +118,62 @@ export async function POST(request) {
 
     // ── B1 FIX: No password set — FIRST RUN ──────────────────────────────
     if (!storedHash) {
+      const { updateSettings } = await import("@/lib/localDb");
+
       // If user is setting up for the first time (provides newPassword)
       if (newPassword && typeof newPassword === "string" && newPassword.length >= 4) {
-        const { updateSettings } = await import("@/lib/localDb");
         const hashed = await bcrypt.hash(newPassword, 10);
-        await updateSettings({ password: hashed });
+        await updateSettings({ password: hashed, _tempPasswordHash: null });
 
         const cookieStore = await cookies();
         await setDashboardAuthCookie(cookieStore, request);
-
-        loginAttempts.delete(ip); // Clear rate limit on success
+        loginAttempts.delete(ip);
         return NextResponse.json({ success: true, firstSetup: true });
       }
 
-      // No password set and no setup attempt — generate one-time password
-      const tempPassword = crypto.randomBytes(8).toString("hex");
-      console.warn("");
-      console.warn("╔══════════════════════════════════════════════════════════╗");
-      console.warn("║  [SECURITY] 9Router — FIRST RUN DETECTED                ║");
-      console.warn("║  No password has been configured.                       ║");
-      console.warn("║  One-time setup password: " + tempPassword.padEnd(30) + "║");
-      console.warn("║                                                        ║");
-      console.warn("║  POST /api/auth/login with:                             ║");
-      console.warn(`║  { "password": "${tempPassword}", "newPassword": "..." }  ║`);
-      console.warn("║                                                        ║");
-      console.warn("║  OR set INITIAL_PASSWORD in your environment.           ║");
-      console.warn("╚══════════════════════════════════════════════════════════╝");
-      console.warn("");
+      // Check if we already generated a temp password (stored in settings)
+      let tempHash = settings._tempPasswordHash;
 
-      // Accept the temporary password for first setup
-      const tempHash = await bcrypt.hash(tempPassword, 10);
-      const isValid = password === tempPassword;
+      if (!tempHash) {
+        // First ever request — generate one-time password and store its hash
+        const tempPassword = crypto.randomBytes(8).toString("hex");
+        tempHash = await bcrypt.hash(tempPassword, 10);
+        await updateSettings({ _tempPasswordHash: tempHash });
+
+        console.warn("");
+        console.warn("╔══════════════════════════════════════════════════════════╗");
+        console.warn("║  [SECURITY] 9Router — FIRST RUN DETECTED                ║");
+        console.warn("║  No password has been configured.                       ║");
+        console.warn("║  One-time setup password: " + tempPassword.padEnd(30) + "║");
+        console.warn("║                                                        ║");
+        console.warn("║  POST /api/auth/login with:                             ║");
+        console.warn(`║  { "password": "${tempPassword}", "newPassword": "..." }  ║`);
+        console.warn("║                                                        ║");
+        console.warn("║  OR set INITIAL_PASSWORD in your environment.           ║");
+        console.warn("╚══════════════════════════════════════════════════════════╝");
+        console.warn("");
+      }
+
+      // Compare against stored temp password hash
+      const isValid = await bcrypt.compare(password, tempHash);
 
       if (isValid) {
         // If they also send newPassword, complete setup
         if (newPassword && typeof newPassword === "string" && newPassword.length >= 4) {
-          const { updateSettings } = await import("@/lib/localDb");
           const hashed = await bcrypt.hash(newPassword, 10);
-          await updateSettings({ password: hashed });
+          await updateSettings({ password: hashed, _tempPasswordHash: null });
 
           const cookieStore = await cookies();
           await setDashboardAuthCookie(cookieStore, request);
-
           loginAttempts.delete(ip);
           return NextResponse.json({ success: true, firstSetup: true });
         }
 
-        // They used temp password without setting new one — allow login once
+        // They used temp password without setting new one — allow login but warn
         const cookieStore = await cookies();
         await setDashboardAuthCookie(cookieStore, request);
         loginAttempts.delete(ip);
-        return NextResponse.json({ success: true, firstSetup: true, warning: "No permanent password set. Set one now." });
+        return NextResponse.json({ success: true, firstSetup: true, warning: "No permanent password set. Set one in Settings." });
       }
 
       // Wrong temp password
